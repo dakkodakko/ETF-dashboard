@@ -2,7 +2,7 @@ name: 대시보드 데이터 수집 + GitHub Pages 배포
 
 on:
   push:
-    branches: [main, claude/hopeful-goldberg-mzilif]
+    branches: [main]
     paths:
       - "docs/**"
       - "scripts/**"
@@ -50,34 +50,20 @@ jobs:
           key: funetf-raw-${{ github.run_id }}
           restore-keys: funetf-raw-
 
+      # 첫 실행은 전체 기간을 받느라 오래 걸린다. 90분 안에 못 받은 날짜는 다음 실행 때 이어서 받는다.
       - name: FunETF 수집 + 대시보드 데이터 만들기
-        if: github.ref == 'refs/heads/main'
         env:
           COLLECT_START: ${{ inputs.start }}
-        run: python scripts/build_data.py --start "${COLLECT_START:-20260101}" --time-budget-min 90
-
-      # main 이 아닌 브랜치에서는 최근 2주만 받아 수집기가 동작하는지만 확인한다.
-      - name: 수집기 점검 (main 이외 브랜치)
-        if: github.ref != 'refs/heads/main'
-        run: python scripts/build_data.py --start "$(date -d '13 days ago' +%Y%m%d)" --diagnose
+        run: python scripts/build_data.py --start "${COLLECT_START:-20260101}" --time-budget-min 90 --diagnose
 
       - name: 원본 캐시 저장
-        if: always() && github.ref == 'refs/heads/main' && hashFiles('.cache/funetf/**') != ''
+        if: always() && hashFiles('.cache/funetf/**') != ''
         uses: actions/cache/save@v4
         with:
           path: .cache/funetf
           key: funetf-raw-${{ github.run_id }}
 
-      - name: 점검용 산출물 보관
-        if: github.ref != 'refs/heads/main'
-        uses: actions/upload-artifact@v4
-        with:
-          name: dashboard-preview
-          path: docs
-          retention-days: 3
-
       - name: Pages 산출물 업로드
-        if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v4
         with:
           path: docs

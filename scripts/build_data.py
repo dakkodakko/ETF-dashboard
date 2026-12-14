@@ -124,7 +124,8 @@ class FunEtfClient:
                 return res
             except requests.RequestException as e:
                 last_error = e
-                time.sleep(1.5 * (attempt + 1))
+                if attempt < self.retries - 1:
+                    time.sleep(1.5 * (attempt + 1))
         raise last_error
 
     def open(self):
@@ -251,8 +252,13 @@ def collect(client, item_ids, dates, cache_dir, refetch_from, workers, deadline,
         except Exception as e:  # 실패한 건은 캐시에 남기지 않고 다음 실행 때 다시 받는다
             return item_id, None, None, e
 
+    dead_dates = 0  # 요청이 전부 실패한 날짜가 연속으로 몇 번 나왔는지
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for n, ymd in enumerate(reversed(dates)):
+            if dead_dates >= 3:
+                stats["stopped_early"] = True
+                log("요청이 계속 실패해 수집을 멈춥니다. 받은 데이터까지만 사용합니다.")
+                break
             if deadline and time.time() > deadline:
                 stats["stopped_early"] = True
                 log("시간 예산을 다 써서 수집을 멈춥니다. 남은 날짜는 다음 실행 때 이어서 받습니다.")
@@ -289,6 +295,7 @@ def collect(client, item_ids, dates, cache_dir, refetch_from, workers, deadline,
                     f"FunETF 구성종목 API 요청이 모두 실패했습니다 ({ymd}, {len(todo)}건). "
                     f"예: {stats['failed_samples'][:2]}"
                 )
+            dead_dates = dead_dates + 1 if ok == 0 else 0
             save_raw(cache_dir, ymd, cached)
             log(f"{ymd}: {ok}/{len(todo)}건 수집")
 
@@ -448,7 +455,7 @@ def write_json(path, obj):
         json.dump(obj, f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-def write_site_data(out_dir, etf_rows, funds, snapshots, stock_names, meta_extra):
+def write_site_data(out_dir, etf_rows, funds, snapshots, stock_names, build_id, meta_extra):
     out_dir = Path(out_dir)
     snap_dir = out_dir / "snap"
     snap_dir.mkdir(parents=True, exist_ok=True)
@@ -468,7 +475,8 @@ def write_site_data(out_dir, etf_rows, funds, snapshots, stock_names, meta_extra
                 w.append(round(weight, 12))
                 p.append(round(cum_price, 12))
                 q.append(round(cum_qty, 12))
-        write_json(snap_dir / f"{ymd}.json", {"d": ymd, "f": f_runs, "s": s, "w": w, "p": p, "q": q})
+        # "b" = 빌드 ID. 누적값은 같은 빌드의 스냅샷끼리만 빼야 하므로 페이지가 meta 와 대조한다.
+        write_json(snap_dir / f"{ymd}.json", {"d": ymd, "b": build_id, "f": f_runs, "s": s, "w": w, "p": p, "q": q})
 
     # 예전 실행에서 남은, 이번 기간에 없는 스냅샷은 지운다
     for old in snap_dir.glob("*.json"):
@@ -476,9 +484,11 @@ def write_site_data(out_dir, etf_rows, funds, snapshots, stock_names, meta_extra
             old.unlink()
 
     info_columns = ["기준일자"] + list(ETF_INFO_COLUMNS.values()) + ["ETF링크"]
+    with_data = {item_id for by_fund in snapshots.values() for item_id in by_fund}
     meta = {
+        "generated_at": build_id,
         "dates": dates,
-        "funds": [{"code": f["code"], "name": f["name"]} for f in funds],
+        "funds": [{"code": f["code"], "name": f["name"], "data": f["item_id"] in with_data} for f in funds],
         "stocks": [{"code": c, "name": stock_names[c][1]} for c in stock_codes],
         "etf_info": {"columns": info_columns, "rows": [[r.get(c) for c in info_columns] for r in etf_rows]},
     }
@@ -557,7 +567,10 @@ def main():
     deadline = started + args.time_budget_min * 60 if args.time_budget_min > 0 else None
 
     client = FunEtfClient(args.base_url)
-    client.open()
+    try:
+        client.open()
+    except requests.RequestException as e:
+        raise SystemExit(f"FunETF 에 접속하지 못했습니다: {e!r}")
 
     # ETF 목록: 종료일 기준. 당일 목록이 아직 비어 있으면 하루씩 거슬러 올라간다.
     list_rows, list_ymd, list_payload = [], end, None
@@ -588,8 +601,8 @@ def main():
             cached = load_raw(args.cache_dir, ymd)
             missing += sum(1 for f in funds if f["item_id"] not in cached)
 
-    meta = write_site_data(args.out, etf_rows, funds, snapshots, stock_names, {
-        "generated_at": datetime.now(KST).isoformat(timespec="seconds"),
+    build_id = datetime.now(KST).isoformat(timespec="seconds")
+    meta = write_site_data(args.out, etf_rows, funds, snapshots, stock_names, build_id, {
         "source": "FunETF (www.funetf.co.kr) 국내주식 액티브 ETF 구성종목",
         "collect_start": start,
         "collect_end": end,
@@ -602,6 +615,16 @@ def main():
         f"완료: 날짜 {len(meta['dates'])}개, 종목 {len(meta['stocks'])}개, "
         f"요청 {stats['requested']}건(실패 {stats['failed']}건), {elapsed:.0f}초"
     )
+
+    emit_notice("funetf-summary", {
+        "etf": len(funds),
+        "dates_with_data": len(meta["dates"]),
+        "last_date": meta["dates"][-1],
+        "requested": stats["requested"],
+        "failed": stats["failed"],
+        "pending": missing,
+        "elapsed_sec": round(elapsed),
+    })
 
     if diag is not None:
         first = list_rows[0]
@@ -626,8 +649,10 @@ def main():
             "invalid_code_samples": counts.samples,
         })
 
-    if stats["stopped_early"] or stats["failed"]:
-        log(f"아직 받지 못한 요청이 약 {missing}건 있습니다. 다음 실행 때 이어서 받습니다.")
+    if missing:
+        log(f"아직 받지 못한 요청이 {missing}건 있습니다. 다음 실행 때 이어서 받습니다.")
+    elif stats["failed"]:
+        log(f"다시 받기에 실패한 {stats['failed']}건은 캐시에 있던 값을 그대로 썼습니다.")
 
 
 if __name__ == "__main__":

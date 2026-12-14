@@ -112,6 +112,9 @@ function kahanSum(a) {
   return total;
 }
 
+/** 값 배열의 합 (pandas Series.sum 과 같은 순서로 더한다) */
+export const seriesSum = (values) => pairwiseSum(values);
+
 /** 절대값 합 / 2 (변동 강도) */
 export function strength(rows, key) {
   return pairwiseSum(rows.map((r) => Math.abs(r[key]))) / 2;
