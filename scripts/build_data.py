@@ -539,6 +539,20 @@ def emit_notice(title, payload):
         log(f"[{title}] {text[:6000]}")
 
 
+def describe_refusal(error):
+    """거부된 응답이 무엇이었는지(상태 코드, 주요 헤더, 본문 앞부분) 정리한다. 추가 요청은 보내지 않는다."""
+    res = getattr(error, "response", None)
+    if res is None:
+        return {"error": repr(error)[:300]}
+    keep = ("server", "via", "content-type", "content-length", "location", "x-cache")
+    return {
+        "status": res.status_code,
+        "url": res.url,
+        "response_headers": {k.lower(): v[:120] for k, v in res.headers.items() if k.lower() in keep},
+        "body": re.sub(r"\s+", " ", res.text)[:400],
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     today = datetime.now(KST).strftime("%Y%m%d")
@@ -570,6 +584,8 @@ def main():
     try:
         client.open()
     except requests.RequestException as e:
+        if args.diagnose:
+            emit_notice("funetf-refused", describe_refusal(e))
         raise SystemExit(f"FunETF 에 접속하지 못했습니다: {e!r}")
 
     # ETF 목록: 종료일 기준. 당일 목록이 아직 비어 있으면 하루씩 거슬러 올라간다.
