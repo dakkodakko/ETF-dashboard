@@ -1,0 +1,221 @@
+/* ETF 구성종목 비중변화 대시보드 */
+
+:root {
+  color-scheme: light;
+  --plane: #f9f9f9;
+  --surface: #ffffff;
+  --text: #191919;
+  --text-2: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.1);
+  --wash: rgba(11, 11, 11, 0.045);
+  --accent: #257de0;
+  /* 차트 색: 역할별로 하나씩만 쓴다 */
+  --price: #257de0;   /* 가격효과 */
+  --qty: #f47230;     /* 수량효과 */
+  --pos: #00b894;     /* 증가 */
+  --neg: #ec4647;     /* 감소 */
+  --mid: #cfcfcf;     /* 변동 없음 */
+  --total: #8c8c8c;   /* 합계 */
+  --label-w: clamp(92px, 30%, 230px);
+  --value-w: 76px;
+  --plot-left: calc(var(--label-w) + 10px);
+  --plot-right: calc(var(--value-w) + 10px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --plane: #0b0b0b;
+    --surface: #191919;
+    --text: #efefef;
+    --text-2: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.1);
+    --wash: rgba(255, 255, 255, 0.06);
+    --accent: #338ced;
+    --price: #338ced;
+    --qty: #e76624;
+    --pos: #00a888;
+    --neg: #eb6263;
+    --mid: #555555;
+    --total: #7d7d7d;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--plane);
+  color: var(--text);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+.page { max-width: 1280px; margin: 0 auto; padding: 24px 20px 48px; }
+
+.page-head h1 { margin: 0; font-size: 24px; line-height: 1.25; }
+.page-head p { margin: 6px 0 0; color: var(--text-2); }
+
+button, select, input { font: inherit; color: inherit; }
+select, input[type="search"] {
+  height: 34px; padding: 0 10px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface);
+  max-width: 100%;
+}
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- 조건 행 ---------- */
+.filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; margin: 20px 0 16px; }
+.filters label { display: grid; gap: 4px; font-size: 12px; color: var(--text-2); }
+.presets { display: flex; gap: 4px; }
+.presets button, .ghost-btn {
+  height: 34px; padding: 0 12px; border: 1px solid var(--axis); border-radius: 6px; background: transparent;
+}
+.presets button:hover, .ghost-btn:hover { background: var(--wash); }
+.ghost-btn { font-size: 12px; height: 28px; padding: 0 10px; color: var(--text-2); }
+
+.notice {
+  margin: 16px 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
+}
+
+#content.is-loading { opacity: 0.5; transition: opacity 0.15s; }
+
+/* ---------- 요약 지표 ---------- */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.kpis.sub { margin-bottom: 16px; }
+.kpi { padding: 14px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.kpi .k-label { font-size: 12px; color: var(--text-2); }
+.kpi .k-value { margin-top: 2px; font-size: 24px; font-weight: 600; line-height: 1.2; }
+.kpi .k-unit { margin-left: 2px; font-size: 13px; font-weight: 400; color: var(--text-2); }
+.period { margin: 0 0 12px; color: var(--text-2); }
+.period b { color: var(--text); font-weight: 600; }
+
+/* ---------- 탭 ---------- */
+.tabs { display: flex; gap: 2px; margin: 20px 0 16px; border-bottom: 1px solid var(--grid); overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button {
+  flex: none; padding: 9px 14px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-2);
+  white-space: nowrap;
+}
+.tabs button:hover { color: var(--text); }
+.tabs button[aria-selected="true"] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+
+.seg-control { display: inline-flex; padding: 2px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.seg-control button { padding: 5px 14px; border: 0; border-radius: 6px; background: none; color: var(--text-2); }
+.seg-control button[aria-pressed="true"] { background: var(--wash); color: var(--text); font-weight: 600; }
+
+/* ---------- 카드 / 레이아웃 ---------- */
+.grid-2 { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.grid-2.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stack { display: grid; gap: 16px; min-width: 0; }
+.card { min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.card-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.card-head h2 { margin: 0; font-size: 15px; line-height: 1.35; }
+.card-head p { margin: 2px 0 0; font-size: 12px; color: var(--text-2); }
+.card-tools { display: flex; flex: none; gap: 6px; }
+.controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 12px; margin-bottom: 16px; }
+.controls label { display: grid; gap: 4px; font-size: 12px; color: var(--text-2); }
+.controls select { min-width: min(320px, 80vw); }
+.hint { margin: 0; padding: 24px 8px; color: var(--text-2); text-align: center; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 10px; font-size: 12px; color: var(--text-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.scale-legend { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 12px; color: var(--text-2); }
+.scale-legend i { width: 120px; height: 8px; border-radius: 4px; }
+
+/* ---------- 가로 막대 ---------- */
+.bars { position: relative; }
+.bars-body { position: relative; }
+.bars-grid {
+  position: absolute; top: 0; bottom: 0; left: var(--plot-left); right: var(--plot-right);
+  pointer-events: none;
+}
+.bars-grid i { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--grid); }
+.bars-grid i.zero { background: var(--axis); }
+.bars-axis { position: relative; height: 22px; margin: 2px var(--plot-right) 0 var(--plot-left); font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.bars-axis span { position: absolute; top: 4px; transform: translateX(-50%); white-space: nowrap; }
+.bars-axis-title { margin-top: 2px; font-size: 11px; color: var(--text-2); text-align: center; padding-left: var(--plot-left); padding-right: var(--plot-right); }
+
+.bar-row {
+  position: relative; display: grid; grid-template-columns: var(--label-w) minmax(0, 1fr) var(--value-w); gap: 10px;
+  align-items: center; height: 26px; border-radius: 4px;
+}
+.bar-row:hover, .bar-row:focus-visible { background: var(--wash); }
+.bar-row[role="button"] { cursor: pointer; }
+.bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: 12.5px; }
+.bar-track { position: relative; height: 14px; }
+.bar-track .seg { position: absolute; top: 0; bottom: 0; min-width: 1px; background-clip: padding-box; }
+.bar-track .tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text); }
+.bar-value { font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+
+/* ---------- 기여도 막대 ---------- */
+.segbar { display: flex; gap: 2px; height: 28px; }
+.segbar div { display: flex; align-items: center; min-width: 2px; padding: 0 8px; border-radius: 4px; color: #fff; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; }
+
+/* ---------- 산점도 ---------- */
+.scatter { position: relative; width: 100%; }
+.scatter svg { display: block; width: 100%; touch-action: pan-y; }
+.scatter text { fill: var(--text-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.scatter .gridline { stroke: var(--grid); stroke-width: 1; }
+.scatter .zeroline { stroke: var(--axis); stroke-width: 1; }
+.scatter .refline { stroke: var(--text-2); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.scatter circle.pt { stroke: var(--surface); stroke-width: 1; }
+.scatter circle.hover { fill: none; stroke: var(--text); stroke-width: 2; pointer-events: none; }
+
+/* ---------- 표 ---------- */
+.table-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; font-size: 12px; color: var(--text-2); }
+.table-tools .spacer { flex: 1; }
+.table-wrap { overflow: auto; max-height: 520px; border: 1px solid var(--grid); border-radius: 6px; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+th, td { padding: 6px 10px; border-bottom: 1px solid var(--grid); text-align: left; white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); color: var(--text-2); font-weight: 600; box-shadow: 0 1px 0 var(--grid); }
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { color: var(--text); }
+th .arrow { display: inline-block; width: 1em; text-align: center; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr:hover { background: var(--wash); }
+td .link, .link { padding: 0; border: 0; background: none; color: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px; }
+td .link:hover, a.link:hover { text-decoration-color: currentColor; }
+td .dir { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; }
+
+/* ---------- 툴팁 ---------- */
+.tooltip {
+  position: fixed; z-index: 10; max-width: 300px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16); font-size: 12px; pointer-events: none;
+}
+.tooltip .tt-title { margin-bottom: 4px; font-weight: 600; }
+.tooltip .tt-sub { margin: -2px 0 4px; color: var(--text-2); }
+.tooltip .tt-row { display: flex; align-items: center; gap: 6px; }
+.tooltip .tt-key { width: 10px; height: 3px; border-radius: 2px; flex: none; }
+.tooltip .tt-name { flex: 1; color: var(--text-2); }
+.tooltip b { font-variant-numeric: tabular-nums; }
+
+/* ---------- 기타 ---------- */
+.method { margin: 28px 0 0; color: var(--text-2); font-size: 13px; }
+.method summary { cursor: pointer; }
+.method ul { margin: 8px 0 0; padding-left: 20px; }
+.method b { color: var(--text); }
+.page-foot { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--grid); color: var(--text-2); font-size: 12px; }
+.page-foot a { color: inherit; }
+
+@media (max-width: 860px) {
+  .grid-2, .grid-2.even { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .page { padding: 16px 12px 40px; }
+  .page-head h1 { font-size: 20px; }
+  .card { padding: 12px; }
+  .kpi .k-value { font-size: 20px; }
+  /* 좁은 화면: 이름이 잘리지 않게 라벨을 막대 위 줄에 둔다 */
+  :root { --value-w: 64px; --plot-left: 0px; }
+  .bar-row { grid-template-columns: minmax(0, 1fr) var(--value-w); grid-template-areas: "label label" "track value"; gap: 1px 10px; height: auto; padding: 3px 0 5px; }
+  .bar-label { grid-area: label; text-align: left; }
+  .bar-track { grid-area: track; }
+  .bar-value { grid-area: value; }
+}

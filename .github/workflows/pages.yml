@@ -1,0 +1,88 @@
+name: 대시보드 데이터 수집 + GitHub Pages 배포
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "scripts/**"
+      - ".github/workflows/pages.yml"
+  schedule:
+    # 평일 09:23, 19:23 (한국 시간). cron 은 UTC 기준이다.
+    - cron: "23 0 * * 1-5"
+    - cron: "23 10 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "수집 시작일 (YYYYMMDD)"
+        required: false
+        default: "20260101"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: 파이썬 패키지 설치
+        run: pip install requests beautifulsoup4
+
+      # 날짜별 원본을 캐시에 쌓아 두고, 새 날짜만 FunETF 에서 받는다.
+      - name: 원본 캐시 복원
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/funetf
+          key: funetf-raw-${{ github.run_id }}
+          restore-keys: funetf-raw-
+
+      # 첫 실행은 전체 기간을 받느라 오래 걸린다. 90분 안에 못 받은 날짜는 다음 실행 때 이어서 받는다.
+      - name: FunETF 수집 + 대시보드 데이터 만들기
+        env:
+          COLLECT_START: ${{ inputs.start }}
+        run: python scripts/build_data.py --start "${COLLECT_START:-20260101}" --time-budget-min 90 --diagnose
+
+      - name: 원본 캐시 저장
+        if: always() && hashFiles('.cache/funetf/**') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/funetf
+          key: funetf-raw-${{ github.run_id }}
+
+      - name: Pages 산출물 업로드
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+      # 공개 저장소는 60일 동안 활동이 없으면 예약 실행이 꺼진다. 꺼지지 않도록 다시 켜 둔다.
+      - name: 예약 실행 유지
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/pages.yml/enable"

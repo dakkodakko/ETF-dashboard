@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ETF 구성종목 비중변화 대시보드</title>
+<meta name="description" content="국내주식 액티브 ETF 구성종목의 기간별 비중변화를 가격효과와 수량효과로 분해해 보여 주는 대시보드">
+<link rel="stylesheet" href="assets/app.css">
+<script type="module" src="assets/app.js"></script>
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <h1>ETF 구성종목 비중변화 대시보드</h1>
+    <p>기간별 구성종목 비중변화를 가격효과와 수량효과로 분해하고, 변동이 큰 ETF와 종목을 비교합니다.</p>
+  </header>
+
+  <section class="filters" aria-label="분석 조건">
+    <label>시작일자 <select id="start-date"></select></label>
+    <label>기준일자 <select id="end-date"></select></label>
+    <div class="presets" role="group" aria-label="기간 빠른 선택">
+      <button type="button" data-preset="7">1주</button>
+      <button type="button" data-preset="30">1개월</button>
+      <button type="button" data-preset="91">3개월</button>
+      <button type="button" data-preset="all">전체</button>
+    </div>
+    <label>Top N <select id="top-n"></select></label>
+  </section>
+
+  <p id="notice" class="notice">데이터를 불러오는 중입니다…</p>
+  <script>
+    // 파일을 더블클릭해 열면(file://) 브라우저가 데이터 파일을 읽지 못한다.
+    if (location.protocol === "file:") {
+      document.getElementById("notice").textContent =
+        "이 페이지는 웹 서버를 통해 열어야 합니다. 예: python -m http.server -d docs 실행 후 http://localhost:8000";
+    }
+  </script>
+
+  <div id="content" hidden>
+    <section id="kpis" class="kpis" aria-label="요약 지표"></section>
+    <nav id="tabs" class="tabs" role="tablist" aria-label="분석 화면"></nav>
+    <main id="panel" class="panel" role="tabpanel"></main>
+  </div>
+
+  <details class="method">
+    <summary>계산 방식</summary>
+    <ul>
+      <li><b>비중변동</b> = 기준일자 비중 − 시작일자 비중 (%p)</li>
+      <li><b>가격효과</b> = 보유 수량이 그대로였다고 가정했을 때, 주가 변화만으로 생긴 비중 변화</li>
+      <li><b>수량효과</b> = 비중변동 − 가격효과 (매매로 수량이 바뀌어 생긴 변화)</li>
+      <li><b>강도</b> = 절대값 합계 ÷ 2. 포트폴리오에서 실제로 자리를 옮긴 비중의 크기</li>
+      <li>시작일자와 기준일자에 모두 보유한 종목만 계산하며, 현금·선물은 제외합니다.</li>
+    </ul>
+  </details>
+
+  <footer id="footer" class="page-foot"></footer>
+</div>
+</body>
+</html>
